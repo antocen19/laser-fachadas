@@ -1,0 +1,1055 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Inspector Láser | Relevamiento de Fachadas</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0f172a">
+    <!-- Librería liviana para generar PDF con foto y tabla de notas -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --panel: #1e293b;
+            --border: #334155;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --green: #22c55e;
+            --red: #ef4444;
+            --amber: #f59e0b;
+        }
+
+        * { box-sizing: border-box; font-family: 'Segoe UI', Roboto, Arial, sans-serif; }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            padding-bottom: 35px;
+        }
+
+        header {
+            background: #020617;
+            padding: 12px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 50;
+        }
+        header h1 { margin: 0; font-size: 17px; }
+        .badge {
+            font-size: 12px;
+            font-weight: 700;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: #334155;
+            color: #e2e8f0;
+        }
+        .badge.activo { background: #14532d; color: #86efac; }
+        .badge.detectando { background: #7f1d1d; color: #fca5a5; }
+
+        .wrapper {
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 12px;
+        }
+
+        /* Visor de cámara con alineación exacta 1:1 */
+        .visor-container {
+            position: relative;
+            width: 100%;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 2px solid var(--border);
+            min-height: 220px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #video {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+        #overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            cursor: crosshair;
+            touch-action: manipulation;
+        }
+        .placeholder-cam {
+            position: absolute;
+            color: var(--muted);
+            text-align: center;
+            padding: 20px;
+            font-size: 14px;
+            pointer-events: none;
+        }
+
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px;
+            margin-top: 12px;
+        }
+
+        .btn-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        .btn-grid.tres { grid-template-columns: 1fr 1fr 1fr; }
+
+        button {
+            padding: 11px 8px;
+            border: none;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            color: white;
+            cursor: pointer;
+            transition: opacity 0.15s;
+        }
+        button:active { opacity: 0.8; }
+        button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .btn-primary { background: #2563eb; }
+        .btn-success { background: #16a34a; }
+        .btn-warning { background: #d97706; }
+        .btn-danger { background: #dc2626; }
+        .btn-purple { background: #7c3aed; }
+        .btn-dark { background: #334155; }
+        .btn-full { width: 100%; margin-top: 8px; font-size: 14px; padding: 12px; }
+
+        .control-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        label {
+            display: block;
+            font-size: 12px;
+            color: var(--muted);
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        select, input[type="text"], input[type="range"] {
+            width: 100%;
+            padding: 9px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: #0f172a;
+            color: white;
+            font-size: 14px;
+        }
+        input[type="text"]:focus, select:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+        input[type="range"] { padding: 0; accent-color: var(--accent); }
+
+        .slider-box { margin-top: 10px; }
+        .slider-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12px;
+            color: var(--muted);
+            margin-bottom: 4px;
+        }
+        .slider-header strong { color: var(--accent); }
+
+        /* Lista de fallas con notas editables */
+        .lista-marcas {
+            margin-top: 10px;
+            max-height: 320px;
+            overflow-y: auto;
+        }
+        .marca-item {
+            background: #0f172a;
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 8px;
+            font-size: 13px;
+            border-left: 4px solid var(--red);
+        }
+        .marca-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .marca-num {
+            font-weight: 800;
+            font-size: 14px;
+            min-width: 28px;
+        }
+        .marca-select {
+            flex: 1;
+            padding: 5px 8px;
+            font-size: 12px;
+            background: #1e293b;
+        }
+        .marca-origen {
+            color: var(--muted);
+            font-size: 11px;
+            white-space: nowrap;
+        }
+        .nota-input {
+            width: 100%;
+            padding: 8px 10px;
+            font-size: 13px;
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 6px;
+            color: #f8fafc;
+        }
+        .btn-mini {
+            background: #475569;
+            padding: 5px 9px;
+            font-size: 12px;
+            border-radius: 6px;
+        }
+
+        .ayuda {
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 8px;
+            line-height: 1.4;
+        }
+
+        #toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #020617;
+            border: 1px solid var(--accent);
+            color: white;
+            padding: 10px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            display: none;
+            z-index: 999;
+            text-align: center;
+            max-width: 90%;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>🎯 Inspector Láser</h1>
+    <span id="estadoBadge" class="badge">Cámara apagada</span>
+</header>
+
+<div class="wrapper">
+    <!-- VISOR DE CÁMARA + CAPA DE MARCAS -->
+    <div class="visor-container">
+        <div id="placeholderCam" class="placeholder-cam">
+            1. Poné el equipo en un trípode apuntando a la fachada.<br>
+            2. Tocá <strong>"Iniciar Cámara"</strong> abajo.
+        </div>
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="overlay"></canvas>
+    </div>
+
+    <!-- CONTROLES PRINCIPALES -->
+    <div class="card">
+        <div class="btn-grid">
+            <button id="btnCamara" class="btn-primary" onclick="iniciarCamara()">📷 Iniciar Cámara</button>
+            <button id="btnCambiarCamara" class="btn-dark" onclick="cambiarCamara()" disabled>🔄 Cambiar Lente</button>
+        </div>
+
+        <button id="btnActivarLaser" class="btn-success btn-full" onclick="toggleDeteccionLaser()" disabled>
+            🔒 Fijar Encuadre y Activar Láser
+        </button>
+
+        <button id="btnRecalibrar" class="btn-warning btn-full" onclick="capturarFondoReferencia(true)" disabled>
+            ☀️ Recalibrar Luz / Fondo (sin borrar marcas)
+        </button>
+
+        <div class="ayuda">
+            💡 <strong>Tip:</strong> Apuntá un toquecito con el láser (suena un BIP al marcar) o tocá directo en la pantalla como plan B.
+        </div>
+    </div>
+
+    <!-- CONFIGURACIÓN DE LÁSER Y FALLAS -->
+    <div class="card">
+        <div class="control-row" style="margin-top: 0;">
+            <div>
+                <label for="selectColorLaser">Color de tu puntero láser:</label>
+                <select id="selectColorLaser">
+                    <option value="red">🔴 Láser Rojo</option>
+                    <option value="green">🟢 Láser Verde (mejor al sol)</option>
+                </select>
+            </div>
+            <div>
+                <label for="selectTipoFalla">Tipo de falla por defecto:</label>
+                <select id="selectTipoFalla">
+                    <option value="rajadura">🔴 Rajadura / Grieta</option>
+                    <option value="pintura">🟡 Pintura vieja / caída</option>
+                    <option value="humedad">🔵 Humedad / Filtración</option>
+                    <option value="otro">🟣 Otro deterioro</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="slider-box">
+            <div class="slider-header">
+                <span>Sensibilidad del láser (bajala si hay mucho sol)</span>
+                <strong id="valSensibilidad">6 / 10</strong>
+            </div>
+            <input type="range" id="rangeSensibilidad" min="1" max="10" value="6" oninput="actualizarSliders()">
+        </div>
+
+        <div class="slider-box">
+            <div class="slider-header">
+                <span>Tiempo de toque para marcar (corto = pulso rápido)</span>
+                <strong id="valTiempo">0.35 s</strong>
+            </div>
+            <input type="range" id="rangeTiempo" min="0.15" max="1.20" step="0.05" value="0.35" oninput="actualizarSliders()">
+        </div>
+    </div>
+
+    <!-- LISTA DE PUNTOS CON NOTAS EDITABLES -->
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong style="font-size:14px;">📍 Puntos y notas (<span id="contadorMarcas">0</span>)</strong>
+            <div style="display:flex; gap:6px;">
+                <button class="btn-mini" onclick="deshacerUltima()">↩ Deshacer</button>
+                <button class="btn-mini" style="background:#991b1b;" onclick="limpiarMarcas()">🗑 Limpiar</button>
+            </div>
+        </div>
+        <div id="listaMarcas" class="lista-marcas">
+            <p class="ayuda" style="margin:6px 0 0;">Todavía no hay puntos marcados.</p>
+        </div>
+    </div>
+
+    <!-- EXPORTACIÓN DEL RELEVAMIENTO -->
+    <div class="card">
+        <label for="inputObra">Obra / Dirección / Referencia (sale en el reporte):</label>
+        <input type="text" id="inputObra" placeholder="Ej: Fachada Norte — Av. Rivadavia 4520">
+
+        <div class="btn-grid tres" style="margin-top: 10px;">
+            <button id="btnGuardarFoto" class="btn-primary" onclick="guardarFotoMarcada()" disabled>
+                📸 Foto JPG
+            </button>
+            <button id="btnGuardarPDF" class="btn-purple" onclick="exportarPDF()" disabled>
+                📄 Informe PDF
+            </button>
+            <button id="btnGuardarTXT" class="btn-dark" onclick="exportarTXT()">
+                📝 Listado TXT
+            </button>
+        </div>
+    </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+    const TIPOS_FALLA = {
+        rajadura: { nombre: "Rajadura / Grieta", color: "#ef4444" },
+        pintura:  { nombre: "Pintura vieja / caída", color: "#f59e0b" },
+        humedad:  { nombre: "Humedad / Filtración", color: "#3b82f6" },
+        otro:     { nombre: "Otro deterioro", color: "#a855f7" }
+    };
+
+    const video = document.getElementById('video');
+    const overlay = document.getElementById('overlay');
+    const ctxOverlay = overlay.getContext('2d');
+
+    const procCanvas = document.createElement('canvas');
+    const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+
+    let streamActual = null;
+    let usarCamaraTrasera = true;
+    let deteccionActiva = false;
+    let animFrameId = null;
+    let bgData = null;
+    let procW = 320;
+    let procH = 240;
+
+    let marcas = []; // { id, nx, ny, tipo, color, etiqueta, origen, nota }
+    let candidato = null;
+    let cooldownHasta = 0;
+    let ultimoPuntoLaser = null;
+    let audioCtx = null;
+
+    // --- UTILIDADES ---
+    function inicializarAudio() {
+        if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (AudioContextClass) audioCtx = new AudioContextClass();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+            audioCtx.resume();
+        }
+    }
+
+    function emitirBeep(frecuencia = 920, duracion = 0.14) {
+        try {
+            inicializarAudio();
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(frecuencia, audioCtx.currentTime);
+            gain.gain.setValueAtTime(0.35, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duracion);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duracion);
+        } catch (e) {}
+    }
+
+    function mostrarToast(msg) {
+        const t = document.getElementById('toast');
+        t.innerText = msg;
+        t.style.display = 'block';
+        clearTimeout(t._timer);
+        t._timer = setTimeout(() => { t.style.display = 'none'; }, 2800);
+    }
+
+    function escaparAttr(texto) {
+        return String(texto || "")
+            .replace(/&/g, "&amp;")
+            .replace(/"/g, "&quot;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+    }
+
+    function actualizarSliders() {
+        document.getElementById('valSensibilidad').innerText =
+            document.getElementById('rangeSensibilidad').value + " / 10";
+        document.getElementById('valTiempo').innerText =
+            parseFloat(document.getElementById('rangeTiempo').value).toFixed(2) + " s";
+    }
+
+    // --- CÁMARA ---
+    async function iniciarCamara() {
+        inicializarAudio();
+        detenerCamara();
+
+        const constraints = {
+            video: {
+                facingMode: usarCamaraTrasera ? { ideal: "environment" } : "user",
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
+            },
+            audio: false
+        };
+
+        try {
+            streamActual = await navigator.mediaDevices.getUserMedia(constraints);
+            video.srcObject = streamActual;
+            await video.play();
+
+            document.getElementById('placeholderCam').style.display = 'none';
+            ajustarDimensionesCanvas();
+
+            document.getElementById('btnCambiarCamara').disabled = false;
+            document.getElementById('btnActivarLaser').disabled = false;
+            document.getElementById('btnGuardarFoto').disabled = false;
+            document.getElementById('btnGuardarPDF').disabled = false;
+
+            actualizarEstado("Cámara lista (Fijá el encuadre)", "");
+            dibujarOverlay();
+            mostrarToast("✓ Cámara iniciada. Acomodá el trípode y fijá el encuadre.");
+        } catch (err) {
+            console.error(err);
+            mostrarToast("⚠ No se pudo abrir la cámara. Revisá los permisos.");
+        }
+    }
+
+    function detenerCamara() {
+        deteccionActiva = false;
+        if (animFrameId) cancelAnimationFrame(animFrameId);
+        if (streamActual) {
+            streamActual.getTracks().forEach(t => t.stop());
+            streamActual = null;
+        }
+    }
+
+    async function cambiarCamara() {
+        usarCamaraTrasera = !usarCamaraTrasera;
+        if (deteccionActiva) toggleDeteccionLaser();
+        await iniciarCamara();
+    }
+
+    function ajustarDimensionesCanvas() {
+        if (!video.videoWidth || !video.videoHeight) return;
+        overlay.width = video.videoWidth;
+        overlay.height = video.videoHeight;
+
+        procW = 320;
+        procH = Math.max(180, Math.round(320 * (video.videoHeight / video.videoWidth)));
+        procCanvas.width = procW;
+        procCanvas.height = procH;
+    }
+
+    video.addEventListener('loadedmetadata', ajustarDimensionesCanvas);
+
+    // --- ACTIVAR / DESACTIVAR DETECCIÓN LÁSER ---
+    function toggleDeteccionLaser() {
+        inicializarAudio();
+        const btn = document.getElementById('btnActivarLaser');
+
+        if (!deteccionActiva) {
+            ajustarDimensionesCanvas();
+            capturarFondoReferencia(false);
+            deteccionActiva = true;
+            candidato = null;
+            cooldownHasta = 0;
+
+            btn.innerText = "⏸ Pausar Detección Láser";
+            btn.className = "btn-danger btn-full";
+            document.getElementById('btnRecalibrar').disabled = false;
+            actualizarEstado("LÁSER ACTIVO — Apuntá a la pared", "activo");
+            emitirBeep(660, 0.1);
+            bucleAnalisis();
+        } else {
+            deteccionActiva = false;
+            if (animFrameId) cancelAnimationFrame(animFrameId);
+            candidato = null;
+            ultimoPuntoLaser = null;
+
+            btn.innerText = "🔒 Fijar Encuadre y Activar Láser";
+            btn.className = "btn-success btn-full";
+            document.getElementById('btnRecalibrar').disabled = true;
+            actualizarEstado("Detección pausada", "");
+            dibujarOverlay();
+        }
+    }
+
+    function capturarFondoReferencia(notificar) {
+        if (!video.videoWidth) return;
+        procCtx.drawImage(video, 0, 0, procW, procH);
+        const img = procCtx.getImageData(0, 0, procW, procH);
+        bgData = new Uint8ClampedArray(img.data);
+        candidato = null;
+        if (notificar) {
+            emitirBeep(520, 0.08);
+            mostrarToast("☀️ Fondo recalibrado con la luz actual.");
+        }
+    }
+
+    function actualizarEstado(texto, clase) {
+        const b = document.getElementById('estadoBadge');
+        b.innerText = texto;
+        b.className = "badge " + clase;
+    }
+
+    // --- MOTOR DE VISIÓN POR COMPUTADORA (DETECCIÓN DE PUNTO LÁSER) ---
+    function bucleAnalisis() {
+        if (!deteccionActiva) return;
+
+        if (video.readyState >= 2 && bgData) {
+            procCtx.drawImage(video, 0, 0, procW, procH);
+            const curr = procCtx.getImageData(0, 0, procW, procH).data;
+
+            const colorLaser = document.getElementById('selectColorLaser').value;
+            const sens = parseInt(document.getElementById('rangeSensibilidad').value, 10);
+            const thresh = 115 - (sens * 8);
+
+            let hits = 0;
+            let sumX = 0, sumY = 0, sumPeso = 0;
+            let minX = procW, maxX = 0, minY = procH, maxY = 0;
+
+            const totalPixels = procW * procH;
+            for (let p = 0; p < totalPixels; p++) {
+                const i = p * 4;
+                const r = curr[i];
+                const g = curr[i + 1];
+                const b = curr[i + 2];
+
+                const dr = r - bgData[i];
+                const dg = g - bgData[i + 1];
+                const db = b - bgData[i + 2];
+
+                let peso = 0;
+
+                if (colorLaser === 'red') {
+                    const esRojo = (r > 130) && (dr > thresh) && ((r - Math.max(g, b)) > 28);
+                    const esNucleo = (r > 235) && (dr > thresh * 1.15) && (dr >= dg - 12) && (dr >= db - 12);
+                    if (esRojo || esNucleo) peso = dr;
+                } else {
+                    const esVerde = (g > 130) && (dg > thresh) && ((g - Math.max(r, b)) > 24);
+                    const esNucleo = (g > 235) && (dg > thresh * 1.15) && (dg >= dr - 12) && (dg >= db - 12);
+                    if (esVerde || esNucleo) peso = dg;
+                }
+
+                if (peso > 0) {
+                    const x = p % procW;
+                    const y = (p - x) / procW;
+                    hits++;
+                    sumX += x * peso;
+                    sumY += y * peso;
+                    sumPeso += peso;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+
+            const now = performance.now();
+            const anchoCluster = maxX - minX;
+            const altoCluster = maxY - minY;
+
+            const esPuntoValido = (
+                hits >= 2 &&
+                hits <= 450 &&
+                anchoCluster <= procW * 0.18 &&
+                altoCluster <= procH * 0.18
+            );
+
+            if (esPuntoValido) {
+                const nx = (sumX / sumPeso) / procW;
+                const ny = (sumY / sumPeso) / procH;
+                ultimoPuntoLaser = { nx, ny };
+
+                if (now >= cooldownHasta) {
+                    procesarCandidatoLaser(nx, ny, now);
+                }
+            } else {
+                ultimoPuntoLaser = null;
+                if (candidato && (now - candidato.lastSeen) > 200) {
+                    candidato = null;
+                    actualizarEstado("LÁSER ACTIVO — Apuntá a la pared", "activo");
+                }
+            }
+        }
+
+        dibujarOverlay();
+        animFrameId = requestAnimationFrame(bucleAnalisis);
+    }
+
+    function procesarCandidatoLaser(nx, ny, now) {
+        const holdMs = parseFloat(document.getElementById('rangeTiempo').value) * 1000;
+        const toleranciaTemblor = 0.075;
+
+        if (!candidato) {
+            candidato = {
+                nx, ny,
+                sumX: nx, sumY: ny, count: 1,
+                startTime: now, lastSeen: now, progreso: 0
+            };
+            actualizarEstado("🎯 Fijando punto...", "detectando");
+            return;
+        }
+
+        const dist = Math.hypot(nx - candidato.nx, ny - candidato.ny);
+        if (dist <= toleranciaTemblor) {
+            candidato.sumX += nx;
+            candidato.sumY += ny;
+            candidato.count++;
+            candidato.nx = candidato.sumX / candidato.count;
+            candidato.ny = candidato.sumY / candidato.count;
+            candidato.lastSeen = now;
+
+            const transcurrido = now - candidato.startTime;
+            candidato.progreso = Math.min(1, transcurrido / holdMs);
+
+            if (transcurrido >= holdMs) {
+                const duplicada = marcas.some(m => Math.hypot(m.nx - candidato.nx, m.ny - candidato.ny) < 0.03);
+                if (!duplicada) {
+                    agregarMarca(candidato.nx, candidato.ny, "Láser");
+                    emitirBeep(1040, 0.16);
+                    if (navigator.vibrate) navigator.vibrate(90);
+                }
+                candidato = null;
+                cooldownHasta = now + 1100;
+                actualizarEstado("LÁSER ACTIVO — Apuntá a la pared", "activo");
+            }
+        } else {
+            candidato = {
+                nx, ny,
+                sumX: nx, sumY: ny, count: 1,
+                startTime: now, lastSeen: now, progreso: 0
+            };
+        }
+    }
+
+    // --- GESTIÓN DE MARCAS Y NOTAS ---
+    function agregarMarca(nx, ny, origen) {
+        const claveTipo = document.getElementById('selectTipoFalla').value;
+        const info = TIPOS_FALLA[claveTipo];
+        marcas.push({
+            id: Date.now() + Math.floor(Math.random() * 10000),
+            nx, ny,
+            tipo: claveTipo,
+            color: info.color,
+            etiqueta: info.nombre,
+            origen,
+            nota: ""
+        });
+        renderizarListaMarcas();
+        dibujarOverlay();
+    }
+
+    function actualizarNota(id, texto) {
+        const m = marcas.find(item => item.id === id);
+        if (m) m.nota = texto;
+    }
+
+    function cambiarTipoMarca(id, nuevoTipo) {
+        const m = marcas.find(item => item.id === id);
+        if (!m || !TIPOS_FALLA[nuevoTipo]) return;
+        m.tipo = nuevoTipo;
+        m.color = TIPOS_FALLA[nuevoTipo].color;
+        m.etiqueta = TIPOS_FALLA[nuevoTipo].nombre;
+
+        const tarjeta = document.getElementById(`marca-card-${id}`);
+        if (tarjeta) tarjeta.style.borderLeftColor = m.color;
+        dibujarOverlay();
+    }
+
+    overlay.addEventListener('click', (e) => {
+        if (!video.videoWidth) return;
+        const rect = overlay.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width;
+        const ny = (e.clientY - rect.top) / rect.height;
+        agregarMarca(nx, ny, "Manual");
+        emitirBeep(780, 0.08);
+    });
+
+    function deshacerUltima() {
+        if (marcas.length === 0) return;
+        marcas.pop();
+        renderizarListaMarcas();
+        dibujarOverlay();
+    }
+
+    function eliminarMarca(id) {
+        marcas = marcas.filter(m => m.id !== id);
+        renderizarListaMarcas();
+        dibujarOverlay();
+    }
+
+    function limpiarMarcas() {
+        marcas = [];
+        renderizarListaMarcas();
+        dibujarOverlay();
+    }
+
+    function renderizarListaMarcas() {
+        document.getElementById('contadorMarcas').innerText = marcas.length;
+        const cont = document.getElementById('listaMarcas');
+
+        if (marcas.length === 0) {
+            cont.innerHTML = '<p class="ayuda" style="margin:6px 0 0;">Todavía no hay puntos marcados.</p>';
+            return;
+        }
+
+        cont.innerHTML = marcas.map((m, idx) => `
+            <div class="marca-item" id="marca-card-${m.id}" style="border-left-color:${m.color}">
+                <div class="marca-top">
+                    <span class="marca-num">#${idx + 1}</span>
+                    <select class="marca-select" onchange="cambiarTipoMarca(${m.id}, this.value)">
+                        <option value="rajadura" ${m.tipo === 'rajadura' ? 'selected' : ''}>🔴 Rajadura / Grieta</option>
+                        <option value="pintura"  ${m.tipo === 'pintura'  ? 'selected' : ''}>🟡 Pintura vieja / caída</option>
+                        <option value="humedad"  ${m.tipo === 'humedad'  ? 'selected' : ''}>🔵 Humedad / Filtración</option>
+                        <option value="otro"     ${m.tipo === 'otro'     ? 'selected' : ''}>🟣 Otro deterioro</option>
+                    </select>
+                    <span class="marca-origen">${m.origen}</span>
+                    <button class="btn-mini" onclick="eliminarMarca(${m.id})">✖</button>
+                </div>
+                <input
+                    type="text"
+                    class="nota-input"
+                    value="${escaparAttr(m.nota)}"
+                    placeholder="Escribir nota (ej: grieta 3mm sobre ventana 2° piso)..."
+                    oninput="actualizarNota(${m.id}, this.value)"
+                >
+            </div>
+        `).join('');
+    }
+
+    // --- DIBUJO DE CÍRCULOS ---
+    function dibujarCirculosEnContexto(ctx, w, h) {
+        const radio = Math.max(14, Math.round(w * 0.022));
+        const grosor = Math.max(3, Math.round(radio * 0.22));
+
+        marcas.forEach((m, idx) => {
+            const x = m.nx * w;
+            const y = m.ny * h;
+
+            ctx.beginPath();
+            ctx.arc(x, y, radio + 2, 0, Math.PI * 2);
+            ctx.strokeStyle = "rgba(0,0,0,0.85)";
+            ctx.lineWidth = grosor + 3;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(x, y, radio, 0, Math.PI * 2);
+            ctx.fillStyle = m.color + "44";
+            ctx.fill();
+            ctx.strokeStyle = m.color;
+            ctx.lineWidth = grosor;
+            ctx.stroke();
+
+            ctx.font = `bold ${Math.round(radio * 0.95)}px Arial`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = "#000";
+            ctx.fillText(String(idx + 1), x + 1, y + 1);
+            ctx.fillStyle = "#fff";
+            ctx.fillText(String(idx + 1), x, y);
+        });
+    }
+
+    function dibujarOverlay() {
+        const w = overlay.width;
+        const h = overlay.height;
+        if (!w || !h) return;
+
+        ctxOverlay.clearRect(0, 0, w, h);
+        dibujarCirculosEnContexto(ctxOverlay, w, h);
+
+        if (candidato) {
+            const cx = candidato.nx * w;
+            const cy = candidato.ny * h;
+            const r = Math.max(22, Math.round(w * 0.032));
+
+            ctxOverlay.beginPath();
+            ctxOverlay.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * candidato.progreso);
+            ctxOverlay.strokeStyle = "#22c55e";
+            ctxOverlay.lineWidth = 5;
+            ctxOverlay.stroke();
+        } else if (ultimoPuntoLaser) {
+            const lx = ultimoPuntoLaser.nx * w;
+            const ly = ultimoPuntoLaser.ny * h;
+            ctxOverlay.beginPath();
+            ctxOverlay.arc(lx, ly, 10, 0, Math.PI * 2);
+            ctxOverlay.strokeStyle = "rgba(255,255,255,0.8)";
+            ctxOverlay.lineWidth = 2;
+            ctxOverlay.stroke();
+        }
+    }
+
+    // --- CAPTURA BASE (SIN BARRA DE PIE, PARA PDF) ---
+    function capturarImagenBase() {
+        const w = video.videoWidth;
+        const h = video.videoHeight;
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(video, 0, 0, w, h);
+        dibujarCirculosEnContexto(ctx, w, h);
+        return { canvas: c, w, h };
+    }
+
+    // --- EXPORTAR 1: FOTO JPG ---
+    function guardarFotoMarcada() {
+        if (!video.videoWidth) return;
+
+        const w = video.videoWidth;
+        const h = video.videoHeight;
+        const barraPie = Math.max(66, Math.round(h * 0.1));
+
+        const snap = document.createElement('canvas');
+        snap.width = w;
+        snap.height = h + barraPie;
+        const sCtx = snap.getContext('2d');
+
+        sCtx.drawImage(video, 0, 0, w, h);
+        dibujarCirculosEnContexto(sCtx, w, h);
+
+        sCtx.fillStyle = "#0f172a";
+        sCtx.fillRect(0, h, w, barraPie);
+
+        const conteo = { rajadura: 0, pintura: 0, humedad: 0, otro: 0 };
+        marcas.forEach(m => conteo[m.tipo]++);
+        const fecha = new Date().toLocaleString('es-AR');
+        const obra = document.getElementById('inputObra').value.trim();
+
+        const fontSize = Math.max(14, Math.round(barraPie * 0.28));
+        sCtx.fillStyle = "#f8fafc";
+        sCtx.font = `bold ${fontSize}px Arial`;
+        sCtx.textBaseline = "middle";
+        sCtx.fillText(
+            `${obra ? obra + " | " : "Inspección de Fachada | "}${fecha} | Total: ${marcas.length}`,
+            16, h + barraPie * 0.34
+        );
+
+        sCtx.fillStyle = "#cbd5e1";
+        sCtx.font = `${Math.round(fontSize * 0.85)}px Arial`;
+        sCtx.fillText(
+            `Rajaduras: ${conteo.rajadura}  •  Pintura: ${conteo.pintura}  •  Humedad: ${conteo.humedad}  •  Otros: ${conteo.otro}`,
+            16, h + barraPie * 0.72
+        );
+
+        const enlace = document.createElement('a');
+        enlace.download = `fachada_inspeccion_${Date.now()}.jpg`;
+        enlace.href = snap.toDataURL('image/jpeg', 0.92);
+        enlace.click();
+
+        mostrarToast("📸 Foto JPG descargada.");
+    }
+
+    // --- EXPORTAR 2: INFORME PDF CON FOTO + LISTADO DE NOTAS ---
+    function exportarPDF() {
+        if (!video.videoWidth) {
+            mostrarToast("⚠ Iniciá la cámara primero para capturar la fachada.");
+            return;
+        }
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+            mostrarToast("⚠ Sin conexión para cargar el generador PDF. Usá 'Listado TXT'.");
+            return;
+        }
+
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+        const margen = 14;
+        const anchoUtil = 210 - (margen * 2);
+
+        const obra = document.getElementById('inputObra').value.trim() || "Sin especificar";
+        const fecha = new Date().toLocaleString('es-AR');
+
+        // Encabezado del informe
+        doc.setFillColor(15, 23, 42);
+        doc.rect(0, 0, 210, 26, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(15);
+        doc.text("INFORME DE INSPECCIÓN DE FACHADA", margen, 11);
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9.5);
+        doc.text(`Obra / Referencia: ${obra}`, margen, 17.5);
+        doc.text(`Fecha: ${fecha}   |   Puntos detectados: ${marcas.length}`, margen, 22.5);
+
+        // Imagen marcada proporcional
+        const { canvas, w, h } = capturarImagenBase();
+        const imgData = canvas.toDataURL('image/jpeg', 0.9);
+        let imgW = anchoUtil;
+        let imgH = imgW * (h / w);
+        if (imgH > 115) {
+            imgH = 115;
+            imgW = imgH * (w / h);
+        }
+        const imgX = (210 - imgW) / 2;
+        let y = 32;
+        doc.addImage(imgData, 'JPEG', imgX, y, imgW, imgH);
+        y += imgH + 8;
+
+        // Resumen por categoría
+        const conteo = { rajadura: 0, pintura: 0, humedad: 0, otro: 0 };
+        marcas.forEach(m => conteo[m.tipo]++);
+
+        doc.setTextColor(15, 23, 42);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(11);
+        doc.text("Detalle de fallas relevadas", margen, y);
+        y += 5;
+
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9);
+        doc.setTextColor(71, 85, 105);
+        doc.text(
+            `Rajaduras: ${conteo.rajadura}   |   Pintura: ${conteo.pintura}   |   Humedad: ${conteo.humedad}   |   Otros: ${conteo.otro}`,
+            margen, y
+        );
+        y += 6;
+
+        // Listado numerado con salto de página automático
+        if (marcas.length === 0) {
+            doc.text("No se registraron puntos marcados en esta captura.", margen, y + 4);
+        } else {
+            marcas.forEach((m, idx) => {
+                const titulo = `#${idx + 1}  ${m.etiqueta} (${m.origen})`;
+                const notaTexto = m.nota.trim() ? m.nota.trim() : "Sin observaciones adicionales.";
+                const lineasNota = doc.splitTextToSize(notaTexto, anchoUtil - 8);
+                const altoBloque = 6 + (lineasNota.length * 4.5) + 4;
+
+                if (y + altoBloque > 282) {
+                    doc.addPage();
+                    y = 18;
+                }
+
+                // Caja suave por cada punto
+                doc.setFillColor(248, 250, 252);
+                doc.setDrawColor(203, 213, 225);
+                doc.roundedRect(margen, y, anchoUtil, altoBloque, 2, 2, 'FD');
+
+                doc.setFont("helvetica", "bold");
+                doc.setFontSize(10);
+                doc.setTextColor(15, 23, 42);
+                doc.text(titulo, margen + 4, y + 5.5);
+
+                doc.setFont("helvetica", "normal");
+                doc.setFontSize(9.5);
+                doc.setTextColor(51, 65, 85);
+                doc.text(lineasNota, margen + 4, y + 10.5);
+
+                y += altoBloque + 3;
+            });
+        }
+
+        doc.save(`informe_fachada_${Date.now()}.pdf`);
+        mostrarToast("📄 Informe PDF descargado.");
+    }
+
+    // --- EXPORTAR 3: LISTADO TXT (100% OFFLINE) ---
+    function exportarTXT() {
+        const obra = document.getElementById('inputObra').value.trim() || "Sin especificar";
+        const fecha = new Date().toLocaleString('es-AR');
+        const conteo = { rajadura: 0, pintura: 0, humedad: 0, otro: 0 };
+        marcas.forEach(m => conteo[m.tipo]++);
+
+        const lineas = [
+            "==========================================",
+            "  INFORME DE INSPECCIÓN DE FACHADA",
+            "==========================================",
+            `Obra / Referencia: ${obra}`,
+            `Fecha: ${fecha}`,
+            `Total de puntos: ${marcas.length}`,
+            `Resumen -> Rajaduras: ${conteo.rajadura} | Pintura: ${conteo.pintura} | Humedad: ${conteo.humedad} | Otros: ${conteo.otro}`,
+            "------------------------------------------",
+            ""
+        ];
+
+        if (marcas.length === 0) {
+            lineas.push("No se registraron marcas.");
+        } else {
+            marcas.forEach((m, idx) => {
+                lineas.push(`#${idx + 1} [${m.etiqueta}] (${m.origen})`);
+                lineas.push(`   Nota: ${m.nota.trim() || "Sin observaciones."}`);
+                lineas.push("");
+            });
+        }
+
+        const blob = new Blob(["\uFEFF" + lineas.join("\n")], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const enlace = document.createElement('a');
+        enlace.download = `listado_fachada_${Date.now()}.txt`;
+        enlace.href = url;
+        enlace.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        mostrarToast("📝 Listado TXT descargado.");
+    }
+
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js');
+    }
+</script>
+</body>
+</html>

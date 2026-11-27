@@ -1,0 +1,18 @@
+{
+  "name": "Inspector Láser de Fachadas",
+  "short_name": "Inspector Láser",
+  "description": "Aplicación de inspección de fachadas con marcado automático mediante puntero láser",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
